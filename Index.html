@@ -1,0 +1,445 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TRACKER GPS</title>
+
+<link rel="stylesheet"
+href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+
+<style>
+*{box-sizing:border-box}
+:root{
+--bg:#0b1220;
+--card:#142136;
+--text:#fff;
+--muted:#9aabc2;
+--accent:#6686ff;
+--border:#293950;
+}
+body.light{
+--bg:#f1f5fa;
+--card:#fff;
+--text:#18243a;
+--muted:#64748b;
+--accent:#4968ed;
+--border:#dce4ef;
+}
+body{
+margin:0;
+background:var(--bg);
+color:var(--text);
+font-family:Arial,sans-serif;
+transition:.3s;
+}
+header{
+padding:18px;
+display:flex;
+justify-content:space-between;
+align-items:center;
+background:var(--card);
+border-bottom:1px solid var(--border);
+}
+.logo{
+font-size:23px;
+font-weight:bold;
+letter-spacing:3px;
+}
+button{
+background:var(--accent);
+color:white;
+border:0;
+padding:11px 15px;
+border-radius:9px;
+cursor:pointer;
+margin:3px;
+}
+button.secondary{
+background:var(--card);
+border:1px solid var(--border);
+color:var(--text);
+}
+.container{
+padding:17px;
+max-width:1400px;
+margin:auto;
+}
+h2{font-size:17px}
+.stats{
+display:grid;
+grid-template-columns:repeat(3,1fr);
+gap:12px;
+margin-bottom:15px;
+}
+.card{
+background:var(--card);
+border:1px solid var(--border);
+border-radius:14px;
+padding:16px;
+margin-bottom:14px;
+}
+.statvalue{
+font-size:22px;
+font-weight:bold;
+margin-top:10px;
+}
+.muted{color:var(--muted);font-size:12px}
+.layout{
+display:grid;
+grid-template-columns:1fr 300px;
+gap:15px;
+}
+#map{
+height:520px;
+width:100%;
+border-radius:10px;
+z-index:1;
+}
+input{
+width:100%;
+padding:12px;
+margin:6px 0;
+border:1px solid var(--border);
+border-radius:9px;
+background:var(--bg);
+color:var(--text);
+}
+.row{
+display:flex;
+gap:6px;
+}
+.row input{flex:1;min-width:0}
+.people{
+padding:10px 0;
+border-bottom:1px solid var(--border);
+}
+footer{
+text-align:center;
+color:var(--muted);
+padding:20px;
+font-size:12px;
+}
+@media(max-width:800px){
+.layout{grid-template-columns:1fr}
+#map{height:430px}
+}
+@media(max-width:500px){
+.stats{grid-template-columns:1fr}
+header{padding:13px}
+.logo{font-size:19px}
+}
+</style>
+</head>
+
+<body>
+
+<header>
+<div class="logo">⌖ TRACKER</div>
+<div>
+<button class="secondary" onclick="theme()">☼ / ☾</button>
+<button onclick="locate()">◎ Locate me</button>
+</div>
+</header>
+
+<div class="container">
+
+<h2>GPS LOCATION DASHBOARD</h2>
+<p class="muted">Your location. Your connections. Your control.</p>
+
+<div class="stats">
+<div class="card">
+<div class="muted">MY LOCATION</div>
+<div class="statvalue" id="status">Not located</div>
+</div>
+<div class="card">
+<div class="muted">SHARED PEOPLE</div>
+<div class="statvalue" id="count">0</div>
+</div>
+<div class="card">
+<div class="muted">MAP STATUS</div>
+<div class="statvalue">Ready</div>
+</div>
+</div>
+
+<div class="layout">
+
+<div class="card">
+<h2>Interactive GPS Map</h2>
+
+<div class="row">
+<input id="search" placeholder="Search city or location">
+<button onclick="searchPlace()">Search</button>
+</div>
+
+<div id="map"></div>
+
+<button onclick="locate()">Find my location</button>
+<button class="secondary" onclick="route()">Get route</button>
+<button class="secondary" onclick="share()">Share location</button>
+</div>
+
+<div>
+
+<div class="card">
+<h2>Add another person</h2>
+<input id="person" placeholder="Enter person's name">
+<button onclick="addPerson()">Add person</button>
+<div id="people"></div>
+</div>
+
+<div class="card">
+<h2>WhatsApp sharing</h2>
+<p class="muted">Share your current GPS coordinates.</p>
+<button onclick="whatsapp()">Share on WhatsApp</button>
+<button class="secondary" onclick="copyLocation()">Copy location link</button>
+</div>
+
+<div class="card">
+<h2>Settings</h2>
+<button class="secondary" onclick="theme()">Change theme</button>
+<p class="muted">
+GPS access is requested only when you choose to locate yourself.
+</p>
+</div>
+
+</div>
+</div>
+</div>
+
+<footer>
+TRACKER GPS · Powered by OpenStreetMap
+</footer>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<script>
+let current=null;
+let marker=null;
+let routeLine=null;
+let people=[];
+
+const map=L.map('map').setView([13.0827,80.2707],12);
+
+L.tileLayer(
+'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+{
+maxZoom:19,
+attribution:'© OpenStreetMap contributors'
+}
+).addTo(map);
+
+function theme(){
+document.body.classList.toggle('light');
+localStorage.setItem(
+'trackerTheme',
+document.body.classList.contains('light')?'light':'dark'
+);
+}
+
+if(localStorage.getItem('trackerTheme')==='light'){
+document.body.classList.add('light');
+}
+
+function locate(){
+if(!navigator.geolocation){
+alert('GPS is not supported.');
+return;
+}
+
+document.getElementById('status').innerText='Finding...';
+
+navigator.geolocation.getCurrentPosition(
+position=>{
+let lat=position.coords.latitude;
+let lon=position.coords.longitude;
+
+current={lat,lon};
+
+if(marker)map.removeLayer(marker);
+
+marker=L.marker([lat,lon])
+.addTo(map)
+.bindPopup('Your current location')
+.openPopup();
+
+map.setView([lat,lon],16);
+
+document.getElementById('status').innerText='Located';
+
+},
+error=>{
+document.getElementById('status').innerText='Unavailable';
+alert('Please allow location permission and try again.');
+},
+{enableHighAccuracy:true,timeout:15000}
+);
+}
+
+async function searchPlace(){
+let q=document.getElementById('search').value.trim();
+
+if(!q)return alert('Enter a location');
+
+try{
+let response=await fetch(
+'https://nominatim.openstreetmap.org/search?format=json&limit=1&q='+encodeURIComponent(q)
+);
+let data=await response.json();
+
+if(!data.length)return alert('Location not found');
+
+let lat=Number(data[0].lat);
+let lon=Number(data[0].lon);
+
+map.setView([lat,lon],15);
+
+L.marker([lat,lon])
+.addTo(map)
+.bindPopup(data[0].display_name)
+.openPopup();
+
+}catch(e){
+alert('Search failed. Check internet connection.');
+}
+}
+
+async function route(){
+if(!current){
+alert('Find your location first.');
+return;
+}
+
+let destination=prompt('Enter destination:');
+if(!destination)return;
+
+try{
+let response=await fetch(
+'https://nominatim.openstreetmap.org/search?format=json&limit=1&q='+encodeURIComponent(destination)
+);
+let places=await response.json();
+
+if(!places.length)return alert('Destination not found');
+
+let lat=Number(places[0].lat);
+let lon=Number(places[0].lon);
+
+let url=`https://router.project-osrm.org/route/v1/driving/${current.lon},${current.lat};${lon},${lat}?overview=full&geometries=geojson`;
+
+let r=await fetch(url);
+let result=await r.json();
+
+if(!result.routes || !result.routes.length){
+return alert('Route unavailable');
+}
+
+if(routeLine)map.removeLayer(routeLine);
+
+routeLine=L.geoJSON({
+type:'Feature',
+geometry:result.routes[0].geometry
+},{
+style:{color:'#6686ff',weight:5}
+}).addTo(map);
+
+map.fitBounds(routeLine.getBounds());
+
+let km=(result.routes[0].distance/1000).toFixed(1);
+
+alert('Distance: '+km+' km');
+}catch(e){
+alert('Route service unavailable.');
+}
+}
+
+function share(){
+if(!current){
+alert('Locate yourself first.');
+return;
+}
+
+let url='https://www.openstreetmap.org/?mlat='+
+current.lat+'&mlon='+current.lon+'#map=16/'+
+current.lat+'/'+current.lon;
+
+if(navigator.share){
+navigator.share({
+title:'My location',
+text:'My current location',
+url:url
+});
+}else{
+copyText(url);
+}
+}
+
+function whatsapp(){
+if(!current){
+alert('Locate yourself first.');
+return;
+}
+
+let text='My current location: https://www.openstreetmap.org/?mlat='+
+current.lat+'&mlon='+current.lon;
+
+window.open(
+'https://wa.me/?text='+encodeURIComponent(text),
+'_blank'
+);
+}
+
+function copyLocation(){
+if(!current){
+alert('Locate yourself first.');
+return;
+}
+
+let url='https://www.openstreetmap.org/?mlat='+
+current.lat+'&mlon='+current.lon;
+
+copyText(url);
+}
+
+async function copyText(text){
+try{
+await navigator.clipboard.writeText(text);
+alert('Copied successfully!');
+}catch(e){
+prompt('Copy this link:',text);
+}
+}
+
+function addPerson(){
+let name=document.getElementById('person').value.trim();
+
+if(!name)return alert('Enter a name');
+
+people.push(name);
+
+document.getElementById('count').innerText=people.length;
+
+let div=document.createElement('div');
+div.className='people';
+div.innerHTML='<strong></strong><p class="muted">Awaiting location sharing permission</p>';
+
+div.querySelector('strong').textContent=name;
+
+document.getElementById('people').appendChild(div);
+
+let invite=location.origin+location.pathname+'?share=1';
+
+let message='Hi '+name+
+', please open this link and choose to share your location: '+invite;
+
+window.open(
+'https://wa.me/?text='+encodeURIComponent(message),
+'_blank'
+);
+
+document.getElementById('person').value='';
+}
+
+</script>
+</body>
+</html>
